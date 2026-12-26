@@ -3,7 +3,7 @@
 ## Tip / base
 
 - **Work-line base:** `071e920` (Initial checkin)
-- **Current tip:** Edit alarm dialog overhaul (single time expression + live preview)
+- **Current tip:** Edit alarm: a new time rearms; no State picker
 - **Next bundle NNN:** 050
 
 ## Status
@@ -17,6 +17,12 @@ v0.1 feature set is usable. Parser unit tests live under `tests/` (`ctest` / `ni
 
 ## Done recently
 
+- Edit alarm: changing the time arms the alarm again (a DONE or paused alarm
+  no longer stays that way until State is switched). The State combo is gone.
+  Paused is a checkbox, cleared when the time changes; check it again, or
+  start the time with `disabled`, to keep the new time from ringing. An
+  untouched time still keeps its schedule, snooze and lifecycle. The dialog
+  is the time, a live preview, label, notification and pause
 - Edit alarm dialog overhaul: the Command / When / "Apply command → When"
   trio is replaced by one **Time** expression (main-input syntax) with a live
   preview (local time, countdown, repeat rule, overdue warning; OK disabled on

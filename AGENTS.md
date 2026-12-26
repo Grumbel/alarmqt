@@ -21,8 +21,8 @@ Simple keyboard-friendly system-tray alarm / reminder for Linux.
 | `Recurrence` | Repeat rule (interval / weekly mask + local time); `nextAfter()` |
 | `AlarmManager` | Parse, persist (`$XDG_STATE_HOME/alarmqt/alarms.json`), 1 Hz tick, signals |
 | `MainWindow` | Clock, table, input; tray; edit/restart/clear DONE |
-| `AlarmEdit` | Edit-dialog logic (Core only): `applyAlarmEdit()` reschedules only when the expression changed or a DONE alarm is reopened |
-| `EditAlarmDialog` | Edit alarm: one time expression + live preview + date picker (writes into the expression), label, style, state |
+| `AlarmEdit` | Edit-dialog logic (Core only): `applyAlarmEdit()` reschedules when the expression changed (and arms it) or a DONE alarm is reopened |
+| `EditAlarmDialog` | Edit alarm: one time expression + live preview + date picker (writes into the expression), label, style, pause. A new time arms the alarm; no state picker |
 | `NotificationDialog` | Always-on-top dialog; side blinkers + sound; Ack / Snooze |
 | `AlarmDBus` | Session bus `org.alarmqt.AlarmQt` — secondary CLI talks to primary |
 

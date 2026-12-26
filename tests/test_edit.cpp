@@ -16,12 +16,18 @@ private slots:
     void invalid_expression_is_error();
     void empty_expression_is_error();
     void absolute_past_date_is_not_rolled();
+    void new_expression_rearms_done();
+    void new_expression_rearms_disabled();
+    void new_expression_disabled_modifier_pauses();
+    void done_label_only_stays_done();
+    void disabled_label_only_stays_disabled();
     void reopen_done_reevaluates();
     void reopen_done_with_new_expression();
     void state_changes();
     void recurring_cannot_be_done();
     void switch_to_recurring();
     void normalize_is_idempotent_for_stored_commands();
+    void normalize_rearm_sets_lifecycle_from_expression();
 };
 
 static AlarmEdit editOf(const Alarm& a) {
@@ -121,6 +127,79 @@ void TestEdit::empty_expression_is_error() {
     QVERIFY(!applyAlarmEdit(a, a.command, e).alarm);
 }
 
+void TestEdit::new_expression_rearms_done() {
+    Alarm a = make("in 5m");
+    a.acknowledged = true;
+    a.triggered = true;
+    AlarmEdit e = editOf(a); // state left at Done, as a dialog that did not touch it
+    e.expression = QStringLiteral("in 2h");
+    const auto out = applyAlarmEdit(a, a.command, e);
+    QVERIFY(out.alarm);
+    QVERIFY(out.rescheduled);
+    QVERIFY(!out.alarm->acknowledged);
+    QVERIFY(!out.alarm->disabled);
+    QVERIFY(!out.alarm->triggered);
+    QCOMPARE(alarmState(*out.alarm), AlarmState::Active);
+    QCOMPARE(out.alarm->command, QStringLiteral("in 2h"));
+}
+
+void TestEdit::new_expression_rearms_disabled() {
+    Alarm a = make("in 5m");
+    a.disabled = true;
+    a.triggered = true;
+    AlarmEdit e = editOf(a); // state left at Disabled
+    e.expression = QStringLiteral("tomorrow 9:00");
+    const auto out = applyAlarmEdit(a, a.command, e);
+    QVERIFY(out.alarm);
+    QVERIFY(out.rescheduled);
+    QVERIFY(!out.alarm->disabled);
+    QVERIFY(!out.alarm->acknowledged);
+    QVERIFY(!out.alarm->triggered);
+    QCOMPARE(alarmState(*out.alarm), AlarmState::Active);
+}
+
+void TestEdit::new_expression_disabled_modifier_pauses() {
+    Alarm a = make("in 5m");
+    a.acknowledged = true;
+    AlarmEdit e = editOf(a);
+    e.expression = QStringLiteral("paused in 30m");
+    const auto out = applyAlarmEdit(a, a.command, e);
+    QVERIFY(out.alarm);
+    QVERIFY(out.rescheduled);
+    QVERIFY(out.alarm->disabled);
+    QVERIFY(!out.alarm->acknowledged);
+    QCOMPARE(out.alarm->command, QStringLiteral("in 30m"));
+}
+
+void TestEdit::done_label_only_stays_done() {
+    Alarm a = make("in 5m tea");
+    a.acknowledged = true;
+    a.triggerUtc = a.scheduledUtc = QDateTime::currentDateTimeUtc().addSecs(-60);
+    AlarmEdit e = editOf(a);
+    e.label = QStringLiteral("coffee");
+    const auto out = applyAlarmEdit(a, a.command, e);
+    QVERIFY(out.alarm);
+    QVERIFY(!out.rescheduled);
+    QVERIFY(out.alarm->acknowledged);
+    QCOMPARE(out.alarm->label, QStringLiteral("coffee"));
+    QCOMPARE(out.alarm->triggerUtc, a.triggerUtc);
+}
+
+void TestEdit::disabled_label_only_stays_disabled() {
+    Alarm a = make("at 15:10");
+    a.disabled = true;
+    AlarmEdit e = editOf(a);
+    e.label = QStringLiteral("standup");
+    e.style = NotificationStyle::Silent;
+    const auto out = applyAlarmEdit(a, a.command, e);
+    QVERIFY(out.alarm);
+    QVERIFY(!out.rescheduled);
+    QVERIFY(out.alarm->disabled);
+    QVERIFY(!out.alarm->acknowledged);
+    QCOMPARE(out.alarm->label, QStringLiteral("standup"));
+    QCOMPARE(out.alarm->triggerUtc, a.triggerUtc);
+}
+
 void TestEdit::absolute_past_date_is_not_rolled() {
     const Alarm a = make("in 5m");
     AlarmEdit e = editOf(a);
@@ -197,12 +276,17 @@ void TestEdit::recurring_cannot_be_done() {
     QVERIFY(!out.alarm);
     QVERIFY(!out.error.isEmpty());
 
-    // Done one-shot turned into a repeating rule while staying Done
+    // A done one-shot given a repeating rule is armed on that rule.
     Alarm done = make("in 5m");
     done.acknowledged = true;
     e = editOf(done);
     e.expression = QStringLiteral("every 5m");
-    QVERIFY(!applyAlarmEdit(done, done.command, e).alarm);
+    const auto recur = applyAlarmEdit(done, done.command, e);
+    QVERIFY(recur.alarm);
+    QVERIFY(recur.rescheduled);
+    QVERIFY(recur.alarm->recurrence.isRecurring());
+    QVERIFY(!recur.alarm->acknowledged);
+    QVERIFY(!recur.alarm->disabled);
 }
 
 void TestEdit::switch_to_recurring() {
@@ -220,6 +304,28 @@ void TestEdit::switch_to_recurring() {
     const auto oneShot = applyAlarmEdit(*out.alarm, out.alarm->command, back);
     QVERIFY(oneShot.alarm);
     QVERIFY(!oneShot.alarm->recurrence.isRecurring());
+}
+
+void TestEdit::normalize_rearm_sets_lifecycle_from_expression() {
+    AlarmEdit e;
+    e.state = AlarmState::Done;
+    e.expression = QStringLiteral("in 5m");
+    QVERIFY(e.normalize(true));
+    QCOMPARE(e.state, AlarmState::Active);
+    QCOMPARE(e.expression, QStringLiteral("in 5m"));
+
+    e.state = AlarmState::Active;
+    e.expression = QStringLiteral("paused in 5m");
+    QVERIFY(e.normalize(true));
+    QCOMPARE(e.state, AlarmState::Disabled);
+    QCOMPARE(e.expression, QStringLiteral("in 5m"));
+
+    // Without rearm, a stale Done state is left alone when the expression
+    // does not mention disabled.
+    e.state = AlarmState::Done;
+    e.expression = QStringLiteral("in 5m");
+    QVERIFY(e.normalize(false));
+    QCOMPARE(e.state, AlarmState::Done);
 }
 
 void TestEdit::normalize_is_idempotent_for_stored_commands() {

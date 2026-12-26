@@ -9,7 +9,7 @@
 
 #include <optional>
 
-/** User-facing lifecycle state of an alarm, as chosen in the Edit dialog. */
+/** User-facing lifecycle of an alarm. */
 enum class AlarmState { Active, Disabled, Done };
 
 AlarmState alarmState(const Alarm& a);
@@ -19,6 +19,8 @@ AlarmState alarmState(const Alarm& a);
  *
  * `expression` is the same syntax as the main input line; it is the single
  * source of the alarm time (there is no separate date/time field).
+ * `state` applies only when the expression is unchanged. A new expression
+ * arms the alarm itself (or pauses it, when it starts with `disabled`).
  */
 struct AlarmEdit {
     QString expression;
@@ -30,8 +32,12 @@ struct AlarmEdit {
      * Move leading modifiers (`silent`, `disabled`, ...) and a trailing note
      * out of `expression` into `style` / `state` / `label`, leaving only the
      * time part. Returns false (and changes nothing) if it does not parse.
+     *
+     * When `rearm` is true, `state` becomes Active unless the expression
+     * itself pauses the alarm (`disabled` / `paused`). Otherwise `state` is
+     * kept, and only raised to Disabled when the expression says so.
      */
-    bool normalize();
+    bool normalize(bool rearm = false);
 };
 
 struct AlarmEditOutcome {
@@ -43,10 +49,13 @@ struct AlarmEditOutcome {
 /**
  * Apply an edit to `base` (the alarm's current state).
  *
- * The time is recomputed from the expression when it differs from
- * `originalCommand` (the command shown when the dialog opened), or when a
- * DONE alarm is reopened (like Restart). Otherwise the existing schedule,
- * including a pending snooze, is kept.
+ * A changed expression is a new schedule and arms the alarm: it is never
+ * left DONE, and it is paused only when the expression starts with
+ * `disabled` / `paused`. `edit.state` is ignored in that case.
+ *
+ * An unchanged expression keeps the schedule, including a pending snooze.
+ * `edit.state` then still applies, and reopening a DONE alarm re-evaluates
+ * the expression like Restart.
  */
 AlarmEditOutcome applyAlarmEdit(const Alarm& base, const QString& originalCommand,
                                 AlarmEdit edit);

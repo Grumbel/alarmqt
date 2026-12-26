@@ -15,13 +15,15 @@ AlarmState alarmState(const Alarm& a) {
     return AlarmState::Active;
 }
 
-bool AlarmEdit::normalize() {
+bool AlarmEdit::normalize(bool rearm) {
     const auto opt = AlarmManager::parse(expression);
     if (!opt)
         return false;
     if (opt->notificationStyle)
         style = opt->notificationStyle;
-    if (opt->disabled)
+    if (rearm)
+        state = opt->disabled ? AlarmState::Disabled : AlarmState::Active;
+    else if (opt->disabled)
         state = AlarmState::Disabled;
     if (!opt->label.isEmpty())
         label = opt->label;
@@ -48,12 +50,14 @@ AlarmEditOutcome applyAlarmEdit(const Alarm& base, const QString& originalComman
             out.error = tr("Enter a time, e.g. “in 5m” or “at 15:10”.");
             return out;
         }
-        if (!edit.normalize()) {
+        // A new time arms the alarm. Only an explicit disabled/paused
+        // modifier leaves it paused; a stale Done/Disabled state does not.
+        if (!edit.normalize(/*rearm=*/true)) {
             out.error = tr("Time not understood.");
             return out;
         }
     }
-    const bool reopening = alarmState(base) == AlarmState::Done
+    const bool reopening = !changed && alarmState(base) == AlarmState::Done
         && edit.state != AlarmState::Done;
 
     if (changed || reopening) {
